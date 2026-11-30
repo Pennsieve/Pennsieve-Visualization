@@ -1,5 +1,6 @@
 import { ref, shallowRef, onUnmounted } from 'vue'
 import type {
+  AcquisitionInfo,
   ChannelConfig,
   ImageInfo,
   LayoutMode,
@@ -57,7 +58,10 @@ export function readImageInfo(
   const rawName = typeof ms?.name === 'string' ? ms.name.trim() : ''
   const name = rawName && !rawName.includes('/') ? rawName : null
 
-  return { name, size, dataType: normalizeDataType(dtype), voxelSize, unit: voxelSize ? unit : null }
+  const acq = zattrs?.pennsieve?.acquisition
+  const acquisition = acq && typeof acq === 'object' && !Array.isArray(acq) ? (acq as AcquisitionInfo) : null
+
+  return { name, size, dataType: normalizeDataType(dtype), voxelSize, unit: voxelSize ? unit : null, acquisition }
 }
 
 /** Meters per OME-Zarr axis unit (OME's default unit is micrometer). */

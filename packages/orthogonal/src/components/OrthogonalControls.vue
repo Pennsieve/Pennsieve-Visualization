@@ -105,7 +105,7 @@
             v-for="(ch, i) in channels"
             :key="i"
             class="ortho-controls__channel"
-            :title="ch.name"
+            :title="[ch.name, channelDetail(i)].filter(Boolean).join('\n')"
           >
             <input
               type="checkbox"
@@ -116,7 +116,10 @@
               class="ortho-controls__swatch"
               :style="{ backgroundColor: ch.color }"
             ></span>
-            <span class="ortho-controls__channel-name">{{ ch.name }}</span>
+            <span class="ortho-controls__channel-text">
+              <span class="ortho-controls__channel-name">{{ ch.name }}</span>
+              <span v-if="channelDetail(i)" class="ortho-controls__channel-detail">{{ channelDetail(i) }}</span>
+            </span>
           </label>
         </div>
       </div>
@@ -220,12 +223,40 @@ function bitDepth(dataType: string): string {
  * resolution, real-world extent, and bit depth. Rows the metadata can't support are
  * left out rather than shown as guesses.
  */
+/**
+ * Dye and wavelengths for channel i, e.g. "Alexa Fluor 488 · 488/518 nm", from the
+ * acquisition metadata. Matched by position, and only when the channel counts agree,
+ * so a mismatch shows nothing rather than another channel's dye.
+ */
+function channelDetail(i: number): string {
+  const acq = props.imageInfo?.acquisition?.channels
+  if (!acq || acq.length !== props.channels.length) return ''
+  const c = acq[i] ?? {}
+  const waves = c.excitation_nm && c.emission_nm
+    ? `${c.excitation_nm}/${c.emission_nm} nm`
+    : c.emission_nm ? `em ${c.emission_nm} nm` : c.excitation_nm ? `ex ${c.excitation_nm} nm` : ''
+  return [c.fluor, waves].filter(Boolean).join(' · ')
+}
+
 const infoRows = computed(() => {
   const info = props.imageInfo
   if (!info) return []
   const rows: Array<{ label: string; value: string; hint?: string }> = []
   const { x, y, z } = info.size
   const grouped = (n: number) => n.toLocaleString('en-US')
+
+  // How it was imaged, first: what researchers ask about an image before its size
+  const acq = info.acquisition
+  const obj = acq?.objective
+  if (obj && (obj.magnification || obj.numerical_aperture)) {
+    rows.push({
+      label: 'Objective',
+      value: [obj.magnification ? `${obj.magnification}×` : '', obj.numerical_aperture ? `NA ${obj.numerical_aperture}` : '',
+        obj.immersion && obj.immersion !== 'Air' ? obj.immersion : ''].filter(Boolean).join(' · '),
+      hint: obj.model,
+    })
+  }
+  if (acq?.imaging_mode) rows.push({ label: 'Imaging', value: acq.imaging_mode })
 
   if (x && y) rows.push({ label: 'Size', value: `${grouped(x)} × ${grouped(y)} px`, hint: 'Width × height at full resolution' })
   if (z && z > 1) rows.push({ label: 'Z slices', value: grouped(z) })
@@ -254,6 +285,8 @@ const infoRows = computed(() => {
     })
   }
 
+  if (acq?.microscope) rows.push({ label: 'Microscope', value: acq.microscope })
+  if (acq?.detector) rows.push({ label: 'Detector', value: acq.detector })
   if (info.dataType) rows.push({ label: 'Bit depth', value: bitDepth(info.dataType), hint: info.dataType })
   return rows
 })
@@ -389,10 +422,22 @@ const infoRows = computed(() => {
   flex-shrink: 0;
 }
 
-.ortho-controls__channel-name {
+.ortho-controls__channel-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ortho-controls__channel-name,
+.ortho-controls__channel-detail {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.ortho-controls__channel-detail {
+  font-size: 10px;
+  color: #888;
 }
 
 .ortho-controls__image-name {

@@ -25,6 +25,29 @@ export interface ImageInfo {
   voxelSize: Partial<Record<'x' | 'y' | 'z', number>> | null
   /** OME unit name of the spatial axes, e.g. "micrometer" */
   unit: string | null
+  /**
+   * How the image was acquired, from attributes.pennsieve.acquisition: written by the
+   * TIFF converter (v1.3.8+) or its patch script from the source OME-XML. Null when absent.
+   */
+  acquisition: AcquisitionInfo | null
+}
+
+/** Acquisition metadata copied from the source file's OME-XML. Every field is optional. */
+export interface AcquisitionInfo {
+  objective?: {
+    magnification?: number
+    numerical_aperture?: number
+    immersion?: string
+    model?: string
+  }
+  /** e.g. "Laser scanning confocal", "Light sheet (SPIM)" */
+  imaging_mode?: string
+  microscope?: string
+  detector?: string
+  /** Same order as the image's channels */
+  channels?: Array<{ name?: string; fluor?: string; excitation_nm?: number; emission_nm?: number }>
+  /** As the file states it; for some files it's the date of a later conversion, not of imaging */
+  acquisition_date?: string
 }
 
 /** Props accepted by OrthogonalViewer */
