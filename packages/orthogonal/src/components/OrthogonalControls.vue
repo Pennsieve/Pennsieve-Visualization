@@ -1,15 +1,16 @@
 <template>
-  <div class="ortho-controls" :class="{ 'ortho-controls--collapsed': collapsed }">
-    <!-- Toggle button -->
+  <aside class="ortho-controls" :class="{ 'ortho-controls--collapsed': collapsed }">
+    <!-- Collapse / expand. Collapsed, the column shrinks to this strip. -->
     <button
       class="ortho-controls__toggle"
-      @click="collapsed = !collapsed"
+      @click="$emit('toggle-collapsed')"
       :title="collapsed ? 'Show controls' : 'Hide controls'"
+      :aria-expanded="!collapsed"
     >
-      <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
         <path
           v-if="collapsed"
-          d="M3 5L7 9L11 5"
+          d="M9 3L5 7L9 11"
           stroke="currentColor"
           stroke-width="1.5"
           stroke-linecap="round"
@@ -17,18 +18,17 @@
         />
         <path
           v-else
-          d="M11 9L7 5L3 9"
+          d="M5 3L9 7L5 11"
           stroke="currentColor"
           stroke-width="1.5"
           stroke-linecap="round"
           stroke-linejoin="round"
         />
       </svg>
-      <span v-if="collapsed">Controls</span>
+      <span class="ortho-controls__toggle-label">Controls</span>
     </button>
 
-    <!-- Panel content -->
-    <template v-if="!collapsed">
+    <div v-if="!collapsed && ready" class="ortho-controls__body">
       <!-- Layout toggles -->
       <div class="ortho-controls__section">
         <div class="ortho-controls__label">Layout</div>
@@ -97,16 +97,6 @@
         />
       </div>
 
-      <!-- Position display -->
-      <div class="ortho-controls__section">
-        <div class="ortho-controls__label">Position</div>
-        <div class="ortho-controls__position">
-          <span>X: {{ position[0].toFixed(1) }}</span>
-          <span>Y: {{ position[1].toFixed(1) }}</span>
-          <span>Z: {{ position[2].toFixed(1) }}</span>
-        </div>
-      </div>
-
       <!-- Channel list -->
       <div v-if="channels.length > 0" class="ortho-controls__section">
         <div class="ortho-controls__label">Channels</div>
@@ -115,6 +105,7 @@
             v-for="(ch, i) in channels"
             :key="i"
             class="ortho-controls__channel"
+            :title="ch.name"
           >
             <input
               type="checkbox"
@@ -129,22 +120,50 @@
           </label>
         </div>
       </div>
-    </template>
-  </div>
+
+      <!-- Image metadata -->
+      <div v-if="infoRows.length || imageInfo?.name" class="ortho-controls__section">
+        <div class="ortho-controls__label">Image</div>
+        <div v-if="imageInfo?.name" class="ortho-controls__image-name" :title="imageInfo.name">
+          {{ imageInfo.name }}
+        </div>
+        <dl class="ortho-controls__info">
+          <template v-for="row in infoRows" :key="row.label">
+            <dt :title="row.hint">{{ row.label }}</dt>
+            <dd>{{ row.value }}</dd>
+          </template>
+        </dl>
+      </div>
+
+      <!-- Position display -->
+      <div class="ortho-controls__section">
+        <div class="ortho-controls__label">Position</div>
+        <div class="ortho-controls__position">
+          <span>X: {{ position[0].toFixed(1) }}</span>
+          <span>Y: {{ position[1].toFixed(1) }}</span>
+          <span>Z: {{ position[2].toFixed(1) }}</span>
+        </div>
+      </div>
+    </div>
+  </aside>
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
-import type { ChannelConfig, LayoutMode } from '../types'
+import { computed } from 'vue'
+import type { ChannelConfig, ImageInfo, LayoutMode } from '../types'
 import { BRIGHTNESS_MAX_STOPS, BLACK_LEVEL_MIN, BLACK_LEVEL_MAX } from '../composables/useNeuroglancer'
 
-defineProps<{
+const props = defineProps<{
   channels: ChannelConfig[]
   position: [number, number, number]
   layout: LayoutMode
   brightness: number
   blackLevel: number
   hasDisplayRange: boolean
+  imageInfo: ImageInfo | null
+  collapsed: boolean
+  /** False while the viewer loads or after an error: the column shows only its toggle */
+  ready: boolean
 }>()
 
 defineEmits<{
@@ -152,9 +171,8 @@ defineEmits<{
   'set-layout': [mode: LayoutMode]
   'set-brightness': [stops: number]
   'set-black-level': [share: number]
+  'toggle-collapsed': []
 }>()
-
-const collapsed = ref(false)
 
 const layoutModes = [
   { value: '4panel' as const, label: '4-Panel' },
@@ -163,35 +181,114 @@ const layoutModes = [
   { value: 'yz' as const, label: 'YZ' },
   { value: '3d' as const, label: '3D' },
 ]
+
+const UNIT_SYMBOL: Record<string, string> = {
+  nanometer: 'nm',
+  micrometer: 'µm',
+  millimeter: 'mm',
+  centimeter: 'cm',
+  meter: 'm',
+}
+const UNIT_METERS: Record<string, number> = {
+  nanometer: 1e-9,
+  micrometer: 1e-6,
+  millimeter: 1e-3,
+  centimeter: 1e-2,
+  meter: 1,
+}
+
+/** 3 significant digits, without trailing zeros: 0.65, 5.08, 124 */
+function num(v: number): string {
+  return String(Number(v.toPrecision(3)))
+}
+
+/** A length in meters in the unit that reads best: µm under 1 mm, mm under 10 cm, else cm. */
+function length(meters: number): [number, string] {
+  if (meters < 1e-3) return [meters / 1e-6, 'µm']
+  if (meters < 0.1) return [meters / 1e-3, 'mm']
+  return [meters / 1e-2, 'cm']
+}
+
+function bitDepth(dataType: string): string {
+  const m = /^(u?int|float)(\d+)$/.exec(dataType)
+  if (!m) return dataType
+  return m[1] === 'float' ? `${m[2]}-bit float` : `${m[2]}-bit`
+}
+
+/**
+ * The image facts researchers check first, in order: pixel dimensions, physical
+ * resolution, real-world extent, and bit depth. Rows the metadata can't support are
+ * left out rather than shown as guesses.
+ */
+const infoRows = computed(() => {
+  const info = props.imageInfo
+  if (!info) return []
+  const rows: Array<{ label: string; value: string; hint?: string }> = []
+  const { x, y, z } = info.size
+  const grouped = (n: number) => n.toLocaleString('en-US')
+
+  if (x && y) rows.push({ label: 'Size', value: `${grouped(x)} × ${grouped(y)} px`, hint: 'Width × height at full resolution' })
+  if (z && z > 1) rows.push({ label: 'Z slices', value: grouped(z) })
+
+  const vs = info.voxelSize
+  const sym = info.unit ? UNIT_SYMBOL[info.unit] ?? info.unit : ''
+  if (vs?.x && vs?.y) {
+    rows.push({
+      label: 'Pixel size',
+      value: vs.x === vs.y ? `${num(vs.x)} ${sym}` : `${num(vs.x)} × ${num(vs.y)} ${sym}`,
+      hint: 'Physical width × height of one pixel',
+    })
+  }
+  if (vs?.z && z && z > 1) rows.push({ label: 'Z step', value: `${num(vs.z)} ${sym}`, hint: 'Distance between slices' })
+
+  const perUnit = info.unit ? UNIT_METERS[info.unit] : undefined
+  if (vs?.x && vs?.y && x && y && perUnit) {
+    const dims = [x * vs.x, y * vs.y, ...(vs.z && z && z > 1 ? [z * vs.z] : [])].map(d => d * perUnit)
+    // One unit for the whole extent, picked from the largest side
+    const [, u] = length(Math.max(...dims))
+    const scale = { µm: 1e-6, mm: 1e-3, cm: 1e-2 }[u as 'µm' | 'mm' | 'cm']
+    rows.push({
+      label: 'Extent',
+      value: `${dims.map(d => num(d / scale)).join(' × ')} ${u}`,
+      hint: z && z > 1 ? 'Physical width × height × depth' : 'Physical width × height',
+    })
+  }
+
+  if (info.dataType) rows.push({ label: 'Bit depth', value: bitDepth(info.dataType), hint: info.dataType })
+  return rows
+})
 </script>
 
 <style scoped>
 .ortho-controls {
-  position: absolute;
-  top: 52px;
-  left: 12px;
+  /* Docked column on the right of the viewer; the parent is a flex row. */
+  flex: 0 0 208px;
+  width: 208px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 12px;
-  background: rgba(0, 0, 0, 0.7);
-  backdrop-filter: blur(8px);
-  border-radius: 8px;
+  min-height: 0;
+  background: #141414;
+  border-left: 1px solid rgba(255, 255, 255, 0.12);
   color: #e0e0e0;
   font-family: system-ui, sans-serif;
   font-size: 12px;
-  z-index: 50;
-  min-width: 160px;
-  max-height: calc(100% - 24px);
-  overflow-y: auto;
-  pointer-events: auto;
+  box-sizing: border-box;
 }
 
 .ortho-controls--collapsed {
-  min-width: auto;
-  padding: 0;
-  background: none;
-  backdrop-filter: none;
+  flex-basis: 28px;
+  width: 28px;
+}
+
+.ortho-controls__body {
+  flex: 1;
+  min-height: 0;
+  /* A long channel list scrolls here, not the page */
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 4px 12px 12px;
 }
 
 .ortho-controls__section {
@@ -276,6 +373,7 @@ const layoutModes = [
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   cursor: pointer;
 }
 
@@ -297,33 +395,65 @@ const layoutModes = [
   white-space: nowrap;
 }
 
-.ortho-controls__toggle {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
-  background: rgba(0, 0, 0, 0.7);
-  backdrop-filter: blur(8px);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  border-radius: 6px;
+.ortho-controls__image-name {
   color: #ccc;
-  font-size: 11px;
-  cursor: pointer;
-  transition: all 0.15s;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+
+.ortho-controls__info {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 8px;
+  row-gap: 3px;
+  margin: 0;
+}
+
+.ortho-controls__info dt {
+  color: #888;
   white-space: nowrap;
 }
 
+.ortho-controls__info dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.ortho-controls__toggle {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 8px 10px;
+  background: none;
+  border: none;
+  color: #aaa;
+  font-size: 11px;
+  cursor: pointer;
+}
+
 .ortho-controls__toggle:hover {
-  background: rgba(0, 0, 0, 0.85);
   color: #fff;
 }
 
-/* When expanded, toggle inherits panel background so it doesn't need its own */
-.ortho-controls:not(.ortho-controls--collapsed) .ortho-controls__toggle {
-  background: none;
-  backdrop-filter: none;
-  border: none;
-  padding: 2px 4px;
-  align-self: flex-end;
+/* Collapsed: a thin strip with the toggle on top and the label running down it */
+.ortho-controls--collapsed .ortho-controls__toggle {
+  flex-direction: column;
+  justify-content: flex-start;
+  padding: 8px 0;
+  width: 100%;
+  height: 100%;
+}
+
+.ortho-controls--collapsed .ortho-controls__toggle-label {
+  writing-mode: vertical-rl;
+  letter-spacing: 0.5px;
+}
+
+.ortho-controls:not(.ortho-controls--collapsed) .ortho-controls__toggle-label {
+  display: none;
 }
 </style>

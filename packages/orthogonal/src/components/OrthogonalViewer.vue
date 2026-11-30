@@ -1,32 +1,39 @@
 <template>
   <div class="orthogonal-viewer" ref="rootEl">
-    <!-- Neuroglancer mounts here -->
-    <div class="orthogonal-viewer__container" ref="ngContainer"></div>
+    <div class="orthogonal-viewer__main">
+      <!-- Neuroglancer mounts here. It watches this element's size, so its panels
+           re-fit when the controls column collapses or expands. -->
+      <div class="orthogonal-viewer__container" ref="ngContainer"></div>
 
-    <!-- Loading overlay -->
-    <div v-if="isLoading" class="orthogonal-viewer__overlay">
-      <div class="orthogonal-viewer__spinner"></div>
-      <span>Loading viewer...</span>
+      <!-- Loading overlay -->
+      <div v-if="isLoading" class="orthogonal-viewer__overlay">
+        <div class="orthogonal-viewer__spinner"></div>
+        <span>Loading viewer...</span>
+      </div>
+
+      <!-- Error overlay -->
+      <div v-if="error" class="orthogonal-viewer__overlay orthogonal-viewer__overlay--error">
+        <span>{{ error.message }}</span>
+      </div>
     </div>
 
-    <!-- Error overlay -->
-    <div v-if="error" class="orthogonal-viewer__overlay orthogonal-viewer__overlay--error">
-      <span>{{ error.message }}</span>
-    </div>
-
-    <!-- Vue overlay controls -->
+    <!-- Controls column, docked on the right. Present from the start (empty while
+         loading) so the image area doesn't change width once the image appears. -->
     <OrthogonalControls
-      v-if="!isLoading && !error"
       :channels="channels"
       :position="position"
       :layout="layout"
       :brightness="brightness"
       :black-level="blackLevel"
       :has-display-range="hasDisplayRange"
+      :image-info="imageInfo"
+      :collapsed="collapsed"
+      :ready="!isLoading && !error"
       @toggle-channel="onToggleChannel"
       @set-layout="onSetLayout"
       @set-brightness="ng.setBrightness"
       @set-black-level="ng.setBlackLevel"
+      @toggle-collapsed="collapsed = !collapsed"
     />
   </div>
 </template>
@@ -48,11 +55,17 @@ const emit = defineEmits<{
 }>()
 
 const ngContainer = ref<HTMLElement>()
+const rootEl = ref<HTMLElement>()
+
+// Below this viewer width the controls start collapsed, leaving the image the room
+const NARROW_WIDTH = 700
+const collapsed = ref(false)
 
 const ng = useNeuroglancer()
-const { isLoading, error, channels, position, layout, brightness, blackLevel, hasDisplayRange } = ng
+const { isLoading, error, channels, position, layout, brightness, blackLevel, hasDisplayRange, imageInfo } = ng
 
 onMounted(async () => {
+  if (rootEl.value && rootEl.value.clientWidth < NARROW_WIDTH) collapsed.value = true
   if (!ngContainer.value) return
   try {
     await ng.init(ngContainer.value, props.source, props.layout)
@@ -98,10 +111,19 @@ defineExpose({
 <style scoped>
 .orthogonal-viewer {
   position: relative;
+  display: flex;
   width: 100%;
   height: 100%;
   overflow: hidden;
   background: #000;
+}
+
+/* Image area: everything left of the controls column */
+.orthogonal-viewer__main {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
 }
 
 .orthogonal-viewer__container {

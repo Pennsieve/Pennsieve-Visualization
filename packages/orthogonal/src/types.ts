@@ -10,6 +10,23 @@ export interface ChannelConfig {
   opacity: number
 }
 
+/** What the image's OME-Zarr metadata says about it, for the info section of the side panel */
+export interface ImageInfo {
+  /** Image name from the multiscales metadata (usually the source file name), or null */
+  name: string | null
+  /** Full-resolution size along each axis present, by axis name (x, y, z, c, t) */
+  size: Partial<Record<'x' | 'y' | 'z' | 'c' | 't', number>>
+  /** Array data type, e.g. "uint16" or "float32", or null when unknown */
+  dataType: string | null
+  /**
+   * Full-resolution voxel size along each spatial axis, in `unit`. Null when the
+   * file doesn't record a physical size (see readImageInfo for how that's decided).
+   */
+  voxelSize: Partial<Record<'x' | 'y' | 'z', number>> | null
+  /** OME unit name of the spatial axes, e.g. "micrometer" */
+  unit: string | null
+}
+
 /** Props accepted by OrthogonalViewer */
 export interface OrthogonalViewerProps {
   /** OME-Zarr source URL */

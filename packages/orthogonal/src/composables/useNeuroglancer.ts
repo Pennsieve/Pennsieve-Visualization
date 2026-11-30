@@ -1,10 +1,64 @@
 import { ref, shallowRef, onUnmounted } from 'vue'
 import type {
   ChannelConfig,
+  ImageInfo,
   LayoutMode,
   ViewerState,
   NeuroglancerStateJSON,
 } from '../types'
+
+/** Zarr v2 dtype ("<u2", "|u1", "<f4") or v3 data_type ("uint16") as a v3-style name. */
+function normalizeDataType(dtype: string): string | null {
+  if (!dtype) return null
+  const m = /^[<>|=]?([uif])(\d+)$/.exec(dtype)
+  if (!m) return dtype
+  const kind = { u: 'uint', i: 'int', f: 'float' }[m[1] as 'u' | 'i' | 'f']
+  return `${kind}${Number(m[2]) * 8}`
+}
+
+/**
+ * Image facts for the side panel, from the root attributes and the full-resolution
+ * array metadata (v2 .zarray or v3 zarr.json; both carry "shape").
+ *
+ * Voxel size is left out (null) when X and Y are both exactly 1 µm. That's what the
+ * TIFF converter wrote before v1.3.5 (scales in pixels, with Z as the Z/XY ratio) and
+ * what it defaults to when the TIFF has no physical size, so showing "1 µm" there
+ * would be wrong. A real 1 µm pixel is rare at these magnifications; a 1 mm MRI voxel
+ * is common, which is why the check is limited to micrometers.
+ */
+export function readImageInfo(
+  zattrs: Record<string, any> | undefined,
+  arrayMeta: Record<string, any> | undefined,
+  dtype: string,
+): ImageInfo {
+  const ms = zattrs?.multiscales?.[0]
+  const axes = (ms?.axes ?? []) as Array<{ name: string; type?: string; unit?: string }>
+  const shape = (arrayMeta?.shape ?? []) as number[]
+  const scale = (ms?.datasets?.[0]?.coordinateTransformations as
+    Array<{ type: string; scale?: number[] }> | undefined)?.find(t => t.type === 'scale')?.scale
+
+  const size: ImageInfo['size'] = {}
+  const voxel: Partial<Record<'x' | 'y' | 'z', number>> = {}
+  let unit: string | null = null
+  axes.forEach((a, i) => {
+    const n = a.name.toLowerCase() as keyof ImageInfo['size']
+    if (['x', 'y', 'z', 'c', 't'].includes(n) && typeof shape[i] === 'number') size[n] = shape[i]
+    if (isSpatialAxis(a) && ['x', 'y', 'z'].includes(n)) {
+      unit = unit ?? a.unit ?? 'micrometer'
+      const s = scale?.[i]
+      if (typeof s === 'number' && s > 0) voxel[n as 'x' | 'y' | 'z'] = s
+    }
+  })
+
+  const pixelUnits = unit === 'micrometer' && voxel.x === 1 && voxel.y === 1
+  const voxelSize = Object.keys(voxel).length && !pixelUnits ? voxel : null
+
+  // The NIfTI converter stores its temporary work path as the name; that's not a name.
+  const rawName = typeof ms?.name === 'string' ? ms.name.trim() : ''
+  const name = rawName && !rawName.includes('/') ? rawName : null
+
+  return { name, size, dataType: normalizeDataType(dtype), voxelSize, unit: voxelSize ? unit : null }
+}
 
 /** Meters per OME-Zarr axis unit (OME's default unit is micrometer). */
 function unitToMeters(unit?: string): number {
@@ -156,6 +210,8 @@ export function useNeuroglancer() {
   const blackLevel = ref(0)
   // False for RGB images, which have no display range for the black level to move
   const hasDisplayRange = ref(true)
+  // Facts about the image from its metadata, for the side panel; null until loaded or if unreadable
+  const imageInfo = ref<ImageInfo | null>(null)
   // Each layer's invlerp range before any brightness or black level change, by layer name.
   // Keyed by name because restoreState (layout/visibility changes) can rebuild layers.
   let baseRanges = new Map<string, [number, number]>()
@@ -419,13 +475,15 @@ export function useNeuroglancer() {
         zattrs = root?.attributes
       }
 
+      let arrayMeta: Record<string, any> | undefined
       if (v2ArrayRes?.ok) {
-        const zarray = await v2ArrayRes.json()
-        dtype = (zarray?.dtype as string) ?? ''
+        arrayMeta = await v2ArrayRes.json()
+        dtype = (arrayMeta?.dtype as string) ?? ''
       } else if (v3ArrayRes?.ok) {
-        const zarray = await v3ArrayRes.json()
-        dtype = (zarray?.data_type as string) ?? ''
+        arrayMeta = await v3ArrayRes.json()
+        dtype = (arrayMeta?.data_type as string) ?? ''
       }
+      imageInfo.value = readImageInfo(zattrs, arrayMeta, dtype)
 
       const omeroChannels = zattrs?.omero?.channels as OmeroChannel[] | undefined
       const colorModel = zattrs?.omero?.rdefs?.model as string | undefined
@@ -656,6 +714,7 @@ export function useNeuroglancer() {
     brightness.value = 0
     blackLevel.value = 0
     hasDisplayRange.value = true
+    imageInfo.value = null
     baseRanges = new Map()
 
     try {
@@ -846,6 +905,7 @@ export function useNeuroglancer() {
     brightness,
     blackLevel,
     hasDisplayRange,
+    imageInfo,
 
     // Actions
     init,
