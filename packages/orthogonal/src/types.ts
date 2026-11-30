@@ -30,6 +30,31 @@ export interface ImageInfo {
    * TIFF converter (v1.3.8+) or its patch script from the source OME-XML. Null when absent.
    */
   acquisition: AcquisitionInfo | null
+  /** About the source file, from attributes.pennsieve.source. Null when absent. */
+  source: SourceInfo | null
+  /** What a NIfTI header said, from attributes.pennsieve.nifti. Null when absent. */
+  nifti: NiftiInfo | null
+}
+
+/** The file the image was converted from */
+export interface SourceInfo {
+  file_name?: string
+  /** On-disk data type when the converter stored another (NIfTI is stored as float32) */
+  data_type?: string
+  scaling?: { slope: number; intercept: number }
+  /** Set when the voxel size wasn't in the file but given at conversion */
+  voxel_size_um?: { value: number[]; from: string }
+}
+
+/** NIfTI header details. Every field is optional. */
+export interface NiftiInfo {
+  /** "Scanner", "MNI 152", "Talairach", ... */
+  coordinate_space?: string
+  /** Orientation in the file; the converter outputs RAS */
+  orientation?: { file: string; output: string }
+  description?: string
+  intent?: string
+  time?: { points: number; output?: string; step?: { value: number; unit: string } }
 }
 
 /** Acquisition metadata copied from the source file's OME-XML. Every field is optional. */

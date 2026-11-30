@@ -1,6 +1,8 @@
 import { ref, shallowRef, onUnmounted } from 'vue'
 import type {
   AcquisitionInfo,
+  NiftiInfo,
+  SourceInfo,
   ChannelConfig,
   ImageInfo,
   LayoutMode,
@@ -58,10 +60,19 @@ export function readImageInfo(
   const rawName = typeof ms?.name === 'string' ? ms.name.trim() : ''
   const name = rawName && !rawName.includes('/') ? rawName : null
 
-  const acq = zattrs?.pennsieve?.acquisition
-  const acquisition = acq && typeof acq === 'object' && !Array.isArray(acq) ? (acq as AcquisitionInfo) : null
+  // Our own block, written by the converters (and their patch scripts) next to the OME metadata
+  const block = zattrs?.pennsieve
+  const part = <T>(k: string): T | null => {
+    const v = block?.[k]
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as T) : null
+  }
 
-  return { name, size, dataType: normalizeDataType(dtype), voxelSize, unit: voxelSize ? unit : null, acquisition }
+  return {
+    name, size, dataType: normalizeDataType(dtype), voxelSize, unit: voxelSize ? unit : null,
+    acquisition: part<AcquisitionInfo>('acquisition'),
+    source: part<SourceInfo>('source'),
+    nifti: part<NiftiInfo>('nifti'),
+  }
 }
 
 /** Meters per OME-Zarr axis unit (OME's default unit is micrometer). */

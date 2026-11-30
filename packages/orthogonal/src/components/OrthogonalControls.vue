@@ -130,6 +130,9 @@
         <div v-if="imageInfo?.name" class="ortho-controls__image-name" :title="imageInfo.name">
           {{ imageInfo.name }}
         </div>
+        <div v-if="imageInfo?.nifti?.description" class="ortho-controls__image-desc">
+          {{ imageInfo.nifti.description }}
+        </div>
         <dl class="ortho-controls__info">
           <template v-for="row in infoRows" :key="row.label">
             <dt :title="row.hint">{{ row.label }}</dt>
@@ -266,8 +269,10 @@ const infoRows = computed(() => {
   if (vs?.x && vs?.y) {
     rows.push({
       label: 'Pixel size',
-      value: vs.x === vs.y ? `${num(vs.x)} ${sym}` : `${num(vs.x)} × ${num(vs.y)} ${sym}`,
-      hint: 'Physical width × height of one pixel',
+      value: num(vs.x) === num(vs.y) ? `${num(vs.x)} ${sym}` : `${num(vs.x)} × ${num(vs.y)} ${sym}`,
+      hint: info.source?.voxel_size_um
+        ? `Not in the file; set at conversion (${info.source.voxel_size_um.from})`
+        : 'Physical width × height of one pixel',
     })
   }
   if (vs?.z && z && z > 1) rows.push({ label: 'Z step', value: `${num(vs.z)} ${sym}`, hint: 'Distance between slices' })
@@ -287,7 +292,35 @@ const infoRows = computed(() => {
 
   if (acq?.microscope) rows.push({ label: 'Microscope', value: acq.microscope })
   if (acq?.detector) rows.push({ label: 'Detector', value: acq.detector })
-  if (info.dataType) rows.push({ label: 'Bit depth', value: bitDepth(info.dataType), hint: info.dataType })
+
+  // NIfTI header details
+  const nii = info.nifti
+  if (nii?.coordinate_space) rows.push({ label: 'Space', value: nii.coordinate_space, hint: 'Coordinate space in the NIfTI header' })
+  if (nii?.orientation) {
+    const { file, output } = nii.orientation
+    rows.push({
+      label: 'Orientation',
+      value: file === output ? output : `${output} (file: ${file})`,
+      hint: file === output ? undefined : `Reoriented from ${file} to ${output} when converted`,
+    })
+  }
+  if (nii?.time) {
+    const step = nii.time.step ? ` × ${nii.time.step.value} ${nii.time.step.unit}` : ''
+    rows.push({
+      label: 'Time points',
+      value: `${nii.time.points}${step}`,
+      hint: nii.time.output ? `Shown as the ${nii.time.output}` : undefined,
+    })
+  }
+  if (nii?.intent) rows.push({ label: 'Intent', value: nii.intent })
+
+  // Bit depth of the source when the converter stored a different type (NIfTI: float32)
+  const srcType = info.source?.data_type
+  if (srcType && srcType !== info.dataType) {
+    rows.push({ label: 'Bit depth', value: bitDepth(srcType), hint: `${srcType} in the file; stored as ${info.dataType ?? 'another type'}` })
+  } else if (info.dataType) {
+    rows.push({ label: 'Bit depth', value: bitDepth(info.dataType), hint: info.dataType })
+  }
   return rows
 })
 </script>
@@ -444,6 +477,12 @@ const infoRows = computed(() => {
   color: #ccc;
   overflow-wrap: anywhere;
   line-height: 1.35;
+}
+
+.ortho-controls__image-desc {
+  color: #999;
+  font-size: 11px;
+  overflow-wrap: anywhere;
 }
 
 .ortho-controls__info {
