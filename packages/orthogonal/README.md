@@ -22,7 +22,7 @@ import { OrthogonalViewer, OrthogonalControls, useNeuroglancer } from '@pennsiev
 | Export | Description |
 |--------|-------------|
 | `OrthogonalViewer` | Main component — renders Neuroglancer directly in the DOM |
-| `OrthogonalControls` | Channel visibility and layout controls overlay |
+| `OrthogonalControls` | Controls column docked on the right: layout, brightness, black level, channels, image info and position. Collapses to a thin strip |
 | `useNeuroglancer` | Composable managing the Neuroglancer viewer lifecycle |
 | Types | `ChannelConfig`, `LayoutMode`, `OrthogonalViewerProps` |
 
