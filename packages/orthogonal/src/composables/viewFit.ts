@@ -1,6 +1,5 @@
 /**
- * Zoom so the whole image fits its panels, and the 4-Panel arrangement with XY
- * and 3D on the right.
+ * Zoom so the whole image fits its panels.
  *
  * Neuroglancer's own defaults show cross-sections at one voxel per screen pixel,
  * so a large image opens zoomed far in, and a layout change keeps whatever zoom
@@ -169,40 +168,4 @@ export function fitWhenReady(viewer: any, maxFrames = 600): () => void {
     if (id !== null) cancelAnimationFrame(id)
     id = null
   }
-}
-
-/**
- * Replace Neuroglancer's 4-Panel arrangement with one that puts XY and 3D, the
- * views researchers use almost all the time, in the right-hand column next to
- * the controls:
- *
- *   Neuroglancer's 4panel     this one
- *   XY | XZ                   XZ | XY
- *   3D | YZ                   YZ | 3D
- *
- * It keeps the name "4panel", so saved states and the layout buttons work as
- * before. Each row is simply laid out right to left; the panels themselves are
- * Neuroglancer's own.
- */
-export async function useXY3DOnRight(): Promise<void> {
-  const mod: any = await import('neuroglancer/unstable/data_panel_layout.js')
-  const { LAYOUTS, FourPanelLayout } = mod
-  if (!LAYOUTS || !FourPanelLayout || LAYOUTS.get('4panel')?.xy3dOnRight) return
-
-  class FourPanelXY3DRightLayout extends FourPanelLayout {
-    constructor(container: any, rootElement: HTMLElement, viewer: any, crossSections: any) {
-      super(container, rootElement, viewer, crossSections)
-      // rootElement > column > [row (XY, XZ), row (3D, YZ)]
-      const column = rootElement.firstElementChild as HTMLElement | null
-      for (const row of Array.from(column?.children ?? [])) {
-        ;(row as HTMLElement).style.flexDirection = 'row-reverse'
-      }
-    }
-  }
-
-  LAYOUTS.set('4panel', {
-    xy3dOnRight: true,
-    factory: (container: any, element: HTMLElement, viewer: any, crossSections: any) =>
-      new FourPanelXY3DRightLayout(container, element, viewer, crossSections),
-  })
 }

@@ -9,7 +9,7 @@ import type {
   ViewerState,
   NeuroglancerStateJSON,
 } from '../types'
-import { fitWhenReady, useXY3DOnRight } from './viewFit'
+import { fitWhenReady } from './viewFit'
 
 /** Zarr v2 dtype ("<u2", "|u1", "<f4") or v3 data_type ("uint16") as a v3-style name. */
 function normalizeDataType(dtype: string): string | null {
@@ -743,8 +743,6 @@ export function useNeuroglancer() {
       // Import main module first — side effects register data source providers
       // (zarr://, precomputed://, etc.) on the global registry.
       await import('neuroglancer')
-      // XY and 3D in the right-hand column of 4-Panel (registered before any layout is built)
-      await useXY3DOnRight()
 
       const { setupDefaultViewer } = await import(
         'neuroglancer/unstable/ui/default_viewer_setup.js'
