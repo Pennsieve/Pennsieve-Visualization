@@ -31,7 +31,7 @@ import { OrthogonalViewer, OrthogonalControls, useNeuroglancer } from '@pennsiev
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
 | `source` | `string` | — | OME-Zarr URL (required) |
-| `layout` | `'4panel' \| '3d' \| 'xy' \| 'xz' \| 'yz'` | `'4panel'` | Viewer layout |
+| `layout` | `'4panel' \| '3d' \| 'xy' \| 'xz' \| 'yz'` | `'4panel'` | Viewer layout. The image is zoomed to fit on load and on every layout change; in 4-Panel the shared slice zoom fits XY |
 
 ### Events
 

@@ -9,6 +9,7 @@ import type {
   ViewerState,
   NeuroglancerStateJSON,
 } from '../types'
+import { fitWhenReady } from './viewFit'
 
 /** Zarr v2 dtype ("<u2", "|u1", "<f4") or v3 data_type ("uint16") as a v3-style name. */
 function normalizeDataType(dtype: string): string | null {
@@ -232,6 +233,8 @@ export function useNeuroglancer() {
   let baseRanges = new Map<string, [number, number]>()
 
   let rafId: number | null = null
+  // Cancels a pending fit-to-view (see fitWhenReady)
+  let cancelFit: (() => void) | null = null
 
   /**
    * Parse the neuroglancer state JSON and extract Vue-friendly state.
@@ -771,6 +774,9 @@ export function useNeuroglancer() {
 
       isLoading.value = false
       startPolling()
+      // Open with the whole image in view, once its bounds are known
+      cancelFit?.()
+      cancelFit = fitWhenReady(v, 1800)
     } catch (e) {
       error.value = e instanceof Error ? e : new Error(String(e))
       isLoading.value = false
@@ -863,6 +869,9 @@ export function useNeuroglancer() {
     // Change only the layout (see setChannelVisibility for why not a full restore).
     viewer.value.layout.restoreState(mode)
     layout.value = mode
+    // Re-fit for the new panel sizes, instead of keeping the previous layout's zoom
+    cancelFit?.()
+    cancelFit = fitWhenReady(viewer.value)
   }
 
   /**
@@ -896,6 +905,8 @@ export function useNeuroglancer() {
    */
   function dispose() {
     stopPolling()
+    cancelFit?.()
+    cancelFit = null
     if (viewer.value) {
       try {
         viewer.value.dispose()
