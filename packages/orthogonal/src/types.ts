@@ -26,6 +26,11 @@ export interface ImageInfo {
   /** OME unit name of the spatial axes, e.g. "micrometer" */
   unit: string | null
   /**
+   * The source file records no physical voxel size (source.voxel_size is "not in file"),
+   * so the scale in the zarr is a placeholder. voxelSize and unit are null then.
+   */
+  voxelSizeMissing: boolean
+  /**
    * How the image was acquired, from attributes.pennsieve.acquisition: written by the
    * TIFF converter (v1.3.8+) or its patch script from the source OME-XML. Null when absent.
    */
@@ -44,6 +49,11 @@ export interface SourceInfo {
   scaling?: { slope: number; intercept: number }
   /** Set when the voxel size wasn't in the file but given at conversion */
   voxel_size_um?: { value: number[]; from: string }
+  /**
+   * "not in file" when the file records no physical voxel size (NIfTI: no spatial
+   * unit and pixdim 1). The zarr's scale is then a placeholder, not a measurement.
+   */
+  voxel_size?: string
 }
 
 /** NIfTI header details. Every field is optional. */

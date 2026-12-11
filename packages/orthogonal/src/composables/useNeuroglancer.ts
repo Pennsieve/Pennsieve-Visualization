@@ -54,24 +54,29 @@ export function readImageInfo(
     }
   })
 
-  const pixelUnits = unit === 'micrometer' && voxel.x === 1 && voxel.y === 1
-  const voxelSize = Object.keys(voxel).length && !pixelUnits ? voxel : null
-
-  // The NIfTI converter stores its temporary work path as the name; that's not a name.
-  const rawName = typeof ms?.name === 'string' ? ms.name.trim() : ''
-  const name = rawName && !rawName.includes('/') ? rawName : null
-
   // Our own block, written by the converters (and their patch scripts) next to the OME metadata
   const block = zattrs?.pennsieve
   const part = <T>(k: string): T | null => {
     const v = block?.[k]
     return v && typeof v === 'object' && !Array.isArray(v) ? (v as T) : null
   }
+  const source = part<SourceInfo>('source')
+
+  // The converter says the file had no physical size: the scale is a placeholder
+  // (1 per voxel, labeled with the format's default unit), so don't show it as one.
+  const voxelSizeMissing = source?.voxel_size === 'not in file'
+  const pixelUnits = unit === 'micrometer' && voxel.x === 1 && voxel.y === 1
+  const voxelSize = Object.keys(voxel).length && !pixelUnits && !voxelSizeMissing ? voxel : null
+
+  // The NIfTI converter stores its temporary work path as the name; that's not a name.
+  const rawName = typeof ms?.name === 'string' ? ms.name.trim() : ''
+  const name = rawName && !rawName.includes('/') ? rawName : null
 
   return {
     name, size, dataType: normalizeDataType(dtype), voxelSize, unit: voxelSize ? unit : null,
+    voxelSizeMissing,
     acquisition: part<AcquisitionInfo>('acquisition'),
-    source: part<SourceInfo>('source'),
+    source,
     nifti: part<NiftiInfo>('nifti'),
   }
 }
@@ -761,6 +766,9 @@ export function useNeuroglancer() {
         ...(displayDimensions?.length ? { dimensions, displayDimensions } : {}),
         layout: isVolumetric ? initialLayout : 'xy',
         layers,
+        // A scale bar needs a real voxel size; without one it would show a made-up length
+        // (fetchChannelMetadata set imageInfo; TS still has it narrowed to the null above)
+        ...((imageInfo.value as ImageInfo | null)?.voxelSizeMissing ? { showScaleBar: false } : {}),
       }
 
       v.state.restoreState(initialState)

@@ -276,6 +276,13 @@ const infoRows = computed(() => {
     })
   }
   if (vs?.z && z && z > 1) rows.push({ label: 'Z step', value: `${num(vs.z)} ${sym}`, hint: 'Distance between slices' })
+  if (info.voxelSizeMissing) {
+    rows.push({
+      label: 'Voxel size',
+      value: 'Not in the file',
+      hint: 'The source file records no physical size, so the extent and scale bar are left out',
+    })
+  }
 
   const perUnit = info.unit ? UNIT_METERS[info.unit] : undefined
   if (vs?.x && vs?.y && x && y && perUnit) {
