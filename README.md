@@ -327,14 +327,16 @@ NiiViewer loads the entire file into memory. This works well for files under ~20
 
 `useNiiSource` resolves a Pennsieve package to a NiiViewer-ready URL. It checks for a zarr view asset first, falls back to the source file if it's small enough, or flags that conversion is needed.
 
+The zarr view asset is signed by pennsieve-api (`apiUrl`); the source file comes from download-service (`api2Url`, `POST /downloads/files/url` with purpose `view`), since pennsieve-api no longer signs source files. The token is sent as a Bearer header.
+
 This is intended for use in the consuming app (e.g. pennsieve-app), not in the viz library itself.
 
 ```vue
 <script setup>
-import { NiiViewer, useNiiSource } from '@pennsieve-viz/core'
+import { NiiViewer, useNiiSource } from '@pennsieve-viz/micro-ct'
 
 const { url, zarrLevel, needsConversion, fileSizeMB, error } =
-  useNiiSource({ pkgId: 'N:package:...', apiUrl, getToken })
+  useNiiSource({ pkgId: 'N:package:...', apiUrl, api2Url, getToken })
 </script>
 
 <template>
