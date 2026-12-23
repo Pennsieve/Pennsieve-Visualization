@@ -335,22 +335,22 @@ const createAnnotationLayer = (newLayer: NewAnnotationLayer) => {
   annCanvas.value?.createAnnotationLayer(newLayer)
 }
 
-// Both paging methods answer with the current viewport start when the active layer holds
-// no annotation to move to.
-const getNextAnnotation = (): number => {
+// Both paging methods answer with the viewport start that puts the annotation under the
+// cursor, or null when the active layer holds no annotation in that direction.
+const getNextAnnotation = (): number | null => {
   const cursorOffset = (props.cursorLoc * props.cWidth - props.constants['CURSOROFFSET']) * rsPeriod.value
   const nextAnn = annCanvas.value?.findNextAnnotation(props.start + cursorOffset)
   if (!nextAnn) {
-    return props.start
+    return null
   }
   return nextAnn.start - cursorOffset
 }
 
-const getPreviousAnnotation = (): number => {
+const getPreviousAnnotation = (): number | null => {
   const cursorOffset = (props.cursorLoc * props.cWidth - props.constants['CURSOROFFSET']) * rsPeriod.value
   const previousAnn = annCanvas.value?.findPreviousAnnotation(props.start + cursorOffset)
   if (!previousAnn) {
-    return props.start
+    return null
   }
   return previousAnn.start - cursorOffset
 }
