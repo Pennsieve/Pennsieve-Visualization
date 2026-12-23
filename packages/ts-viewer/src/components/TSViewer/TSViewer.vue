@@ -710,7 +710,8 @@ const notifyNoAnnotationInDirection = (direction: 'next' | 'previous') => {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
-  const layerName = escapedLayerName ? `"${escapedLayerName}"` : 'the active layer'
+    .replace(/'/g, '&#39;')
+  const layerName = escapedLayerName ? `the '${escapedLayerName}' layer` : 'the active layer'
   const layerHasAnnotations = (activeLayer?.annotations?.length ?? 0) > 0
 
   let message: string
