@@ -271,8 +271,10 @@ interface ViewerCanvasHandle {
   rsPeriod: number
   resetFocusedAnnotation: () => void
   createAnnotationLayer: (layer: { name: string; color: string; description?: string }) => void
-  getNextAnnotation: () => number
-  getPreviousAnnotation: () => number
+  /** Null when the active layer has no annotation after the cursor. */
+  getNextAnnotation: () => number | null
+  /** Null when the active layer has no annotation before the cursor. */
+  getPreviousAnnotation: () => number | null
   setFilters: (payload: FilterPayload) => void
   setActiveTool: (tool: string) => void
   renderAll: () => void
@@ -696,12 +698,50 @@ const onLabelTap = (e: any) => {
   viewerCanvas.value!.renderAll()
 }
 
+/**
+ * Tells the user why an annotation step did not move the viewport: the active layer
+ * is empty, or the cursor already sits at the first or last annotation.
+ */
+const notifyNoAnnotationInDirection = (direction: 'next' | 'previous') => {
+  const activeLayer = viewerStore.getViewerActiveLayer()
+  // Toasts render as HTML and layer names are user-entered, so escape the name.
+  const escapedLayerName = (activeLayer?.name ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+  const layerName = escapedLayerName ? `the '${escapedLayerName}' layer` : 'the active layer'
+  const layerHasAnnotations = (activeLayer?.annotations?.length ?? 0) > 0
+
+  let message: string
+  if (!layerHasAnnotations) {
+    message = `There are no annotations in ${layerName}.`
+  } else if (direction === 'next') {
+    message = `You've reached the last annotation in ${layerName}.`
+  } else {
+    message = `You're at the first annotation in ${layerName}.`
+  }
+
+  emitter.emit('toast', { detail: { msg: message, type: 'info', duration: 2500 } })
+}
+
 const onNextAnnotation = () => {
-  start.value = viewerCanvas.value!.getNextAnnotation()
+  const nextStart = viewerCanvas.value!.getNextAnnotation()
+  if (nextStart === null) {
+    notifyNoAnnotationInDirection('next')
+    return
+  }
+  start.value = nextStart
 }
 
 const onPreviousAnnotation = () => {
-  start.value = viewerCanvas.value!.getPreviousAnnotation()
+  const previousStart = viewerCanvas.value!.getPreviousAnnotation()
+  if (previousStart === null) {
+    notifyNoAnnotationInDirection('previous')
+    return
+  }
+  start.value = previousStart
 }
 
 const onUpdateDuration = (value: number) => {
