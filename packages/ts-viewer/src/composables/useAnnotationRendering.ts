@@ -3,9 +3,8 @@ import { ref, computed, inject } from 'vue'
 import type { Ref } from 'vue'
 import { createViewerStore, type ViewerStore } from '../stores/tsviewer'
 import { storeToRefs } from 'pinia'
-import { useToken } from "@/composables/useToken"
 import { sortAnnotations, annIndexOf, getLayer } from '@/utils/annotationUtils'
-import type { Annotation, AnnotationLayer, LinkedPackageDTO, LinkedPackageContent } from '@/utils/annotationUtils'
+import type { Annotation, AnnotationLayer } from '@/utils/annotationUtils'
 
 interface ViewerChannel {
     id?: string
@@ -240,45 +239,44 @@ export function useAnnotationRendering(storeInstance: ViewerStore | null = null)
             }
 
             // Render linked package icon
-            const linkedPackageDTO = curAnn.linkedPackageDTO
-            if (linkedPackageDTO && (curAnnEndRounded - curAnnStartRounded) >= 30) {
-                await renderLinkedPackageIcon(ctx, linkedPackageDTO, curAnnStartRounded, firstOffset, halfAnnotationHeight, annotationHeight)
+            if (curAnn.linkedPackageDTO && (curAnnEndRounded - curAnnStartRounded) >= 30) {
+                const iconColor = a11yList.value.indexOf(curAnnLayer.hexColor!) >= 0 ? 'black' : 'white'
+                renderLinkedPackageIcon(ctx, curAnnStartRounded, firstOffset - halfAnnotationHeight, annotationHeight, iconColor)
             }
         }
 
         ctx.restore()
     }
 
-    const renderLinkedPackageIcon = async (ctx: CanvasRenderingContext2D, linkedPackageDTO: LinkedPackageDTO, startX: number, offsetY: number, halfHeight: number, height: number) => {
-        const preview: LinkedPackageContent = linkedPackageDTO?.objects?.view?.[1]?.content ?? {}
-        const fileType = preview?.fileType ?? ''
-        const img = new Image()
+    /**
+     * Draws a generic "linked package" glyph (a page with a folded corner) in the slot
+     * left of the label text. Drawn as a path, so it needs no image file and no network.
+     */
+    const renderLinkedPackageIcon = (ctx: CanvasRenderingContext2D, startX: number, barTop: number, barHeight: number, iconColor: string) => {
+        const verticalPadding = 3
+        const pageWidth = 12
+        const foldSize = 4
+        const pageLeft = startX + 9
+        const pageRight = pageLeft + pageWidth
+        const pageTop = barTop + verticalPadding
+        const pageBottom = barTop + barHeight - verticalPadding
 
-        if (fileType === 'PNG') {
-            const { id, packageId } = preview
-            const apiUrl = viewerStore.config.apiUrl
-            try {
-                const token = await useToken()
-                img.src = `${apiUrl}/packages/${packageId}/files/${id}/presign/?api_key=${token}`
-                if (img.complete) {
-                    ctx.drawImage(img, startX, offsetY - halfHeight, 27, height)
-                } else {
-                    img.addEventListener('load', () => {
-                        ctx.drawImage(img, startX, offsetY - halfHeight, 27, height)
-                    }, { once: true })
-                }
-            } catch (error) {
-                console.error('Error loading image:', error)
-            }
-        } else {
-            img.src = computeIcon(linkedPackageDTO)
-            ctx.drawImage(img, startX + 5, offsetY - halfHeight, 20, 20)
-        }
-    }
-
-    const computeIcon = (linkedPackageDTO: LinkedPackageDTO) => {
-        // Return appropriate icon based on package type
-        return '/path/to/default/icon.png'
+        ctx.save()
+        ctx.strokeStyle = iconColor
+        ctx.lineWidth = 1.5
+        ctx.setLineDash([])
+        ctx.beginPath()
+        ctx.moveTo(pageLeft, pageTop)
+        ctx.lineTo(pageRight - foldSize, pageTop)
+        ctx.lineTo(pageRight, pageTop + foldSize)
+        ctx.lineTo(pageRight, pageBottom)
+        ctx.lineTo(pageLeft, pageBottom)
+        ctx.closePath()
+        ctx.moveTo(pageRight - foldSize, pageTop)
+        ctx.lineTo(pageRight - foldSize, pageTop + foldSize)
+        ctx.lineTo(pageRight, pageTop + foldSize)
+        ctx.stroke()
+        ctx.restore()
     }
 
     const render = (props: RenderProps, annotationsCanvas: HTMLCanvasElement | null | undefined, annLabelArea: HTMLCanvasElement, pHeight: number) => {

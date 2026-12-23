@@ -347,8 +347,7 @@ describe('checkAnnotationRange response mapping', () => {
     it('resolves a linked package into its content id and keeps the whole record', async () => {
         const store = freshStore()
         const dto: LinkedPackageDTO = {
-            content: { id: 'N:package:content' },
-            objects: { view: [{ content: { fileType: 'PNG', id: 'view-1', packageId: 'N:package:key' } }] }
+            content: { id: 'N:package:content' }
         }
         respond = () => jsonResponse(payload(
             [{

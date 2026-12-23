@@ -2,8 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 
 // The store reaches for the token provider, a discovery WebSocket, and the zarr client registry on
-// construction. None of them exists under test. The token mock also stands in for the
-// presigned-url call of the linked-package icon.
+// construction. None of them exists under test.
 vi.mock('@/composables/useToken', () => ({
     useToken: vi.fn(async () => 'a.jwt.token')
 }))
@@ -19,7 +18,6 @@ vi.mock('@/composables/streaming/clientRegistry', () => ({
 }))
 
 import { useAnnotationRendering } from './useAnnotationRendering'
-import { useToken } from '@/composables/useToken'
 import { createViewerStore } from '@/stores/tsviewer'
 import type { ViewerChannel } from '@/stores/tsviewer'
 import type { Annotation, AnnotationLayer, LinkedPackageDTO } from '@/utils/annotationUtils'
@@ -43,7 +41,7 @@ const fakeContext = () => {
         fillRect: vi.fn(),
         clearRect: vi.fn(),
         setLineDash: vi.fn(),
-        drawImage: vi.fn(),
+        closePath: vi.fn(),
         fillText: vi.fn((text: string) => {
             texts.push(text)
         })
@@ -80,33 +78,6 @@ const fakeContext = () => {
 /** Canvas element stub: the renderers read nothing but the 2d context. */
 const fakeCanvas = (context: CanvasRenderingContext2D) =>
     ({ getContext: () => context }) as unknown as HTMLCanvasElement
-
-/** Images the renderer created, in creation order. */
-let createdImages: FakeImage[] = []
-
-/** Value the next constructed image reports for `complete`. */
-let nextImageComplete = false
-
-class FakeImage {
-    src = ''
-    complete = nextImageComplete
-    private listeners: Array<() => void> = []
-
-    constructor() {
-        createdImages.push(this)
-    }
-
-    addEventListener(_type: string, listener: () => void): void {
-        this.listeners.push(listener)
-    }
-
-    /** Runs the load listeners the renderer registered. */
-    fireLoad(): void {
-        for (const listener of this.listeners) {
-            listener()
-        }
-    }
-}
 
 /** One pixel is one millisecond, and the window opens at 10 seconds. */
 const baseProps: RenderProps = {
@@ -159,10 +130,6 @@ const setup = (channels: ViewerChannel[] = [], layers: AnnotationLayer[] = []) =
 
 beforeEach(() => {
     setActivePinia(createPinia())
-    createdImages = []
-    nextImageComplete = false
-    vi.stubGlobal('Image', FakeImage)
-    vi.mocked(useToken).mockResolvedValue('a.jwt.token')
 })
 
 describe('annotation geometry', () => {
@@ -897,7 +864,7 @@ describe('annotation labels', () => {
 })
 
 describe('linked package icon', () => {
-    const linkedAnn = (dto: LinkedPackageDTO, cEnd = 300): Annotation =>
+    const linkedAnn = (cEnd = 300): Annotation =>
         annotation({
             cStart: 0,
             cEnd,
@@ -906,7 +873,7 @@ describe('linked package icon', () => {
             minOffset: 100,
             maxOffset: 100,
             linkedPackage: 'N:package:1',
-            linkedPackageDTO: dto
+            linkedPackageDTO: { content: { id: 'N:package:1' } }
         })
 
     const draw = async (ann: Annotation) => {
@@ -918,83 +885,32 @@ describe('linked package icon', () => {
         return context
     }
 
-    it('draws the placeholder icon for a preview that is not a png', async () => {
-        // pins current behavior; see report
-        const { calls } = await draw(
-            linkedAnn({ objects: { view: [{ content: {} }, { content: { fileType: 'CSV' } }] } })
-        )
+    it('draws the generic package glyph on an annotation with a linked package', async () => {
+        const { calls, strokeStyles } = await draw(linkedAnn())
 
-        expect(calls.drawImage).toHaveBeenCalledTimes(1)
-        expect(createdImages).toHaveLength(1)
-        expect(createdImages[0].src).toBe('/path/to/default/icon.png')
+        expect(calls.closePath).toHaveBeenCalledTimes(1)
+        expect(strokeStyles).toContain('white')
     })
 
-    it('reads the preview from the second view entry only', async () => {
-        // pins current behavior; see report
-        const { calls } = await draw(
-            linkedAnn({ objects: { view: [{ content: { fileType: 'PNG', id: 'file-1', packageId: 'pkg-1' } }] } })
-        )
+    it('loads no image for the icon', async () => {
+        const imageConstructor = vi.fn()
+        vi.stubGlobal('Image', imageConstructor)
 
-        expect(calls.drawImage).toHaveBeenCalledTimes(1)
-        expect(createdImages[0].src).toBe('/path/to/default/icon.png')
+        await draw(linkedAnn())
+
+        expect(imageConstructor).not.toHaveBeenCalled()
+        vi.unstubAllGlobals()
     })
 
     it('draws no icon on an annotation without a linked package', async () => {
         const { calls } = await draw(annotation({ cStart: 0, cEnd: 300, duration: 200_000, allOffsets: [100] }))
 
-        expect(calls.drawImage).not.toHaveBeenCalled()
-        expect(createdImages).toEqual([])
+        expect(calls.closePath).not.toHaveBeenCalled()
     })
 
     it('draws no icon when the label bar is narrower than the icon', async () => {
-        const { calls } = await draw(
-            linkedAnn({ objects: { view: [{ content: {} }, { content: { fileType: 'CSV' } }] } }, 25)
-        )
+        const { calls } = await draw(linkedAnn(25))
 
-        expect(calls.drawImage).not.toHaveBeenCalled()
-    })
-
-    it('points a png preview at the presigned url of the package file', async () => {
-        nextImageComplete = true
-
-        const { calls } = await draw(
-            linkedAnn({
-                objects: { view: [{ content: {} }, { content: { fileType: 'PNG', id: 'file-1', packageId: 'pkg-1' } }] }
-            })
-        )
-
-        expect(createdImages[0].src).toBe(
-            'https://api.test/packages/pkg-1/files/file-1/presign/?api_key=a.jwt.token'
-        )
-        expect(calls.drawImage).toHaveBeenCalledTimes(1)
-    })
-
-    it('waits for a png preview that has not loaded yet', async () => {
-        const { calls } = await draw(
-            linkedAnn({
-                objects: { view: [{ content: {} }, { content: { fileType: 'PNG', id: 'file-1', packageId: 'pkg-1' } }] }
-            })
-        )
-
-        expect(calls.drawImage).not.toHaveBeenCalled()
-
-        createdImages[0].fireLoad()
-
-        expect(calls.drawImage).toHaveBeenCalledTimes(1)
-    })
-
-    it('draws no png preview when the token request fails', async () => {
-        const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-        vi.mocked(useToken).mockRejectedValueOnce(new Error('no session'))
-
-        const { calls } = await draw(
-            linkedAnn({
-                objects: { view: [{ content: {} }, { content: { fileType: 'PNG', id: 'file-1', packageId: 'pkg-1' } }] }
-            })
-        )
-
-        expect(calls.drawImage).not.toHaveBeenCalled()
-        expect(error).toHaveBeenCalled()
-        error.mockRestore()
+        expect(calls.closePath).not.toHaveBeenCalled()
     })
 })
