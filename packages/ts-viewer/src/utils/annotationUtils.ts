@@ -40,17 +40,8 @@ export interface AnnotationLayer {
     userId?: number | string
 }
 
-export interface LinkedPackageContent {
-    fileType?: string
-    id?: string
-    packageId?: string
-}
-
 export interface LinkedPackageDTO {
     content?: { id?: string }
-    objects?: {
-        view?: { content?: LinkedPackageContent }[]
-    }
 }
 
 /**
