@@ -5,27 +5,26 @@
     :style="columnStyle"
   >
     <div
-      v-for="(item, index) in channels"
+      v-for="item in channels"
       :key="item.displayName"
       class="chLabelWrap"
       :style="rowStyle"
       :data-id="item.id"
+      :title="labelText(item)"
       @tap="onTap"
     >
-      <template v-if="labelShown(index)">
-        <div :class="[item.selected? 'labelDiv selected': 'labelDiv' ]" >
-          {{ labelText(item) }}
+      <div :class="[item.selected? 'labelDiv selected': 'labelDiv' ]" >
+        {{ labelText(item) }}
+      </div>
+      <div
+        v-if="!hideLabelInfo"
+        class="chLabelIndWrap"
+        :class="[ item.selected? 'selected': '']"
+      >
+        <div class="chLabelInd">
+          {{ _computeLabelInfo(item, globalZoomMult, item.rowScale) }}
         </div>
-        <div
-          v-if="!hideLabelInfo"
-          class="chLabelIndWrap"
-          :class="[ item.selected? 'selected': '']"
-        >
-          <div class="chLabelInd">
-            {{ _computeLabelInfo(item, globalZoomMult, item.rowScale) }}
-          </div>
-        </div>
-      </template>
+      </div>
     </div>
   </div>
 </template>
@@ -60,10 +59,10 @@ const emit = defineEmits<{
 const channelLabels = ref<HTMLDivElement | null>(null)
 
 /**
- * Shortest row, in CSS pixels, that holds a channel name without touching its
- * neighbors. A denser column labels one row in every `labelStride`.
+ * Share of a row's height a channel name may use. Every row is labeled, so on a
+ * dense column the name shrinks to this share instead of overlapping its neighbors.
  */
-const MIN_LABEL_ROW_HEIGHT = 14
+const LABEL_ROW_FILL = 0.9
 
 /**
  * Height of one channel row, in CSS pixels. Matches the spacing the plot canvas
@@ -82,7 +81,10 @@ const columnStyle = computed(() => {
   if (!rowsAreMeasured.value) {
     return {}
   }
-  return { height: `${props.cHeight}px` }
+  return {
+    height: `${props.cHeight}px`,
+    '--label-max-size': `${rowHeight.value * LABEL_ROW_FILL}px`
+  }
 })
 
 const rowStyle = computed(() => {
@@ -91,17 +93,6 @@ const rowStyle = computed(() => {
   }
   return { height: `${rowHeight.value}px` }
 })
-
-/** Distance between labeled rows, in rows. */
-const labelStride = computed(() => {
-  if (!rowsAreMeasured.value) {
-    return 1
-  }
-  return Math.max(1, Math.ceil(MIN_LABEL_ROW_HEIGHT / rowHeight.value))
-})
-
-/** Whether the row at this index carries a name. */
-const labelShown = (index: number) => index % labelStride.value === 0
 
 const hideLabelInfo = computed(() => {
   let hide = false
@@ -182,6 +173,10 @@ defineExpose({
   align-self: flex-end;
   white-space: nowrap;
   color: var(--neuron);
+  // The column's default size on a roomy row; shrinks to fit its row on a dense one.
+  // `--label-max-size` is unset until the plot is measured, which keeps the default.
+  font-size: min(1em, var(--label-max-size, 1em));
+  line-height: min(1.2em, var(--label-max-size, 1.2em));
 
   &.selected {
     color: $orange_1 !important; /* Red color for selected channel labels */
